@@ -40,50 +40,48 @@ function ClearanceSlipContent() {
     if (!user) return;
 
     const loadData = async () => {
-      const { data: profileData } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle();
-      setProfile(profileData as Profile | null);
+      // Run profile and payment queries in parallel for faster loading
+      const [profileResult, paymentResult] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+        supabase
+          .from('payments')
+          .select(`*, payment_splits (*, fee_item:fee_items (*))`)
+          .eq('reference', reference)
+          .eq('user_id', user.id)
+          .maybeSingle(),
+      ]);
 
-      const { data: paymentData, error: paymentError } = await supabase
-        .from('payments')
-        .select(`
-          *,
-          payment_splits (
-            *,
-            fee_item:fee_items (*)
-          )
-        `)
-        .eq('reference', reference)
-        .eq('user_id', user.id)
-        .maybeSingle();
+      setProfile(profileResult.data as Profile | null);
 
-      if (paymentError) {
-        setError(paymentError.message);
-      } else if (!paymentData) {
-        setError('Receipt not found.');
-      } else {
-        const p = paymentData as FullPayment;
-        setPayment(p);
-
-        // Generate QR code with verification payload
-        const qrPayload = JSON.stringify({
-          ref: p.reference,
-          uid: user.id,
-          amount: p.total_amount,
-          date: p.created_at,
-          status: p.status,
-        });
-        const qr = await QRCode.toDataURL(qrPayload, {
-          width: 160,
-          margin: 1,
-          color: { dark: 'hsl(217 76% 20%)', light: '#ffffff' },
-        });
-        setQrDataUrl(qr);
+      if (paymentResult.error) {
+        setError(paymentResult.error.message);
+        setLoading(false);
+        return;
       }
+
+      if (!paymentResult.data) {
+        setError('Receipt not found.');
+        setLoading(false);
+        return;
+      }
+
+      const p = paymentResult.data as FullPayment;
+      setPayment(p);
       setLoading(false);
+
+      // Generate QR code in the background (non-blocking)
+      const qrPayload = JSON.stringify({
+        ref: p.reference,
+        uid: user.id,
+        amount: p.total_amount,
+        date: p.created_at,
+        status: p.status,
+      });
+      QRCode.toDataURL(qrPayload, {
+        width: 160,
+        margin: 1,
+        color: { dark: '#1B2E6F', light: '#ffffff' },
+      }).then(setQrDataUrl).catch(() => {});
     };
 
     loadData();
@@ -97,7 +95,7 @@ function ClearanceSlipContent() {
     <style>
       body { font-family: 'Inter', system-ui, sans-serif; padding: 40px; background: #f8fafc; }
       .slip { max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); overflow: hidden; }
-      .header { background: hsl(217 76% 20%); color: white; padding: 24px; text-align: center; }
+      .header { background: #1B2E6F; color: white; padding: 24px; text-align: center; }
       .header h1 { margin: 0; font-size: 24px; }
       .header p { margin: 4px 0 0; font-size: 12px; opacity: 0.8; }
       .body { padding: 24px; }
