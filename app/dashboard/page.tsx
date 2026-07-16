@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { ProtectedRoute } from '@/components/protected-route';
 import { ProgressTracker } from '@/components/progress-tracker';
 import { useAuth } from '@/lib/auth-context';
-import { supabase, FeeItem, Payment, ReceiptNotification } from '@/lib/supabase/client';
+import { supabase, FeeItem, Payment, ReceiptNotification, StaffProfile, ClearanceTask, ClearanceSubmission } from '@/lib/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +23,8 @@ import {
   Clock,
   User,
   Mail,
+  Briefcase,
+  ClipboardCheck,
 } from 'lucide-react';
 
 const categoryConfig = {
@@ -39,6 +41,8 @@ function DashboardContent() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [advisor, setAdvisor] = useState<StaffProfile | null>(null);
+  const [clearanceStats, setClearanceStats] = useState<{ total: number; approved: number; pending: number }>({ total: 0, approved: 0, pending: 0 });
 
   useEffect(() => {
     if (!profile) return;
@@ -97,6 +101,21 @@ function DashboardContent() {
         statusMap[n.fee_item_id] = { status: n.status, staff_name: n.staff_name };
       });
       setNotifStatus(statusMap);
+
+      // Fetch advisor and clearance stats in parallel
+      const [advisorResult, taskResult, subResult] = await Promise.all([
+        supabase.from('advisors').select('staff:staff_profiles(*)').eq('student_id', user!.id).maybeSingle(),
+        supabase.from('clearance_tasks').select('id').eq('is_active', true).eq('level', profile.level),
+        supabase.from('clearance_submissions').select('status').eq('student_id', user!.id),
+      ]);
+
+      if (advisorResult.data?.staff) setAdvisor(advisorResult.data.staff as unknown as StaffProfile);
+
+      const totalTasks = (taskResult.data ?? []).length;
+      const subs = (subResult.data ?? []) as any[];
+      const approved = subs.filter((s) => s.status === 'approved').length;
+      const pending = subs.filter((s) => s.status === 'pending').length;
+      setClearanceStats({ total: totalTasks, approved, pending });
 
       setLoading(false);
     };
@@ -203,6 +222,62 @@ function DashboardContent() {
           </CardHeader>
           <CardContent>
             <ProgressTracker total={feeItems.length} paid={paidFeeIds.size} />
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Advisor + Clearance Quick Access */}
+      <div className="mb-8 grid gap-6 lg:grid-cols-2 animate-slide-up" style={{ animationDelay: '0.15s' }}>
+        <Card className="border-border/60 shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2"><Briefcase className="h-5 w-5 text-primary" /> Your Advisor</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {advisor ? (
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary font-semibold">
+                  {advisor.full_name?.charAt(0) ?? '?'}
+                </div>
+                <div>
+                  <p className="font-semibold">{advisor.full_name}</p>
+                  <p className="text-xs text-muted-foreground">{advisor.title ?? 'Staff'} — {advisor.department}</p>
+                  <a href={`mailto:${advisor.email}`} className="text-xs text-primary hover:underline flex items-center gap-1 mt-1">
+                    <Mail className="h-3 w-3" /> {advisor.email}
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <div className="text-center py-3">
+                <User className="mx-auto h-8 w-8 text-muted-foreground/40 mb-2" />
+                <p className="text-sm text-muted-foreground">No advisor assigned yet. Visit the clearance page for more info.</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border/60 shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-primary" /> Clearance Progress</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-sm text-muted-foreground">{profile?.level} tasks</span>
+              <span className="text-sm font-bold">{clearanceStats.approved}/{clearanceStats.total} approved</span>
+            </div>
+            <div className="h-2 rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full bg-success transition-all duration-700"
+                style={{ width: `${clearanceStats.total > 0 ? (clearanceStats.approved / clearanceStats.total) * 100 : 0}%` }}
+              />
+            </div>
+            {clearanceStats.pending > 0 && (
+              <p className="text-xs text-warning mt-2 flex items-center gap-1">
+                <Clock className="h-3 w-3" /> {clearanceStats.pending} pending review
+              </p>
+            )}
+            <Button variant="outline" size="sm" className="mt-3 w-full" asChild>
+              <Link href="/clearance"><ClipboardCheck className="mr-2 h-3.5 w-3.5" /> Go to Clearance</Link>
+            </Button>
           </CardContent>
         </Card>
       </div>
@@ -363,7 +438,7 @@ function DashboardContent() {
 
 export default function DashboardPage() {
   return (
-    <ProtectedRoute>
+    <ProtectedRoute role="student">
       <DashboardContent />
     </ProtectedRoute>
   );

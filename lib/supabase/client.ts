@@ -18,8 +18,58 @@ export type Profile = {
   department: string;
   faculty: string;
   level: string;
+  role: 'student' | 'staff';
   created_at: string;
   updated_at: string;
+};
+
+export type StaffProfile = {
+  id: string;
+  full_name: string;
+  staff_id: string;
+  email: string;
+  department: string;
+  faculty: string;
+  title: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Advisor = {
+  id: string;
+  student_id: string;
+  staff_id: string;
+  level: string;
+  assigned_at: string;
+  staff_profile?: StaffProfile;
+};
+
+export type ClearanceTask = {
+  id: string;
+  title: string;
+  description: string | null;
+  level: string;
+  department: string | null;
+  requires_document: boolean;
+  staff_role: string;
+  is_active: boolean;
+  created_at: string;
+};
+
+export type ClearanceSubmission = {
+  id: string;
+  student_id: string;
+  task_id: string;
+  status: 'pending' | 'approved' | 'rejected';
+  document_url: string | null;
+  notes: string | null;
+  staff_feedback: string | null;
+  reviewed_by: string | null;
+  submitted_at: string;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  task?: ClearanceTask;
 };
 
 export type FeeItem = {

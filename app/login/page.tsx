@@ -8,11 +8,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { GraduationCap, Loader2, AlertCircle } from 'lucide-react';
+import { GraduationCap, Loader2, AlertCircle, Briefcase } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 export default function LoginPage() {
   const router = useRouter();
   const { refreshProfile } = useAuth();
+  const [role, setRole] = useState<'student' | 'staff'>('student');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -34,7 +36,19 @@ export default function LoginPage() {
 
     if (data.user) {
       await refreshProfile();
-      router.push('/dashboard');
+
+      // Fetch role to determine redirect
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', data.user.id)
+        .maybeSingle();
+
+      if (prof?.role === 'staff') {
+        router.push('/staff-portal');
+      } else {
+        router.push('/dashboard');
+      }
     }
   };
 
@@ -50,6 +64,32 @@ export default function LoginPage() {
             <CardDescription>Sign in to your UniReg account to continue</CardDescription>
           </CardHeader>
           <CardContent>
+            {/* Role Toggle */}
+            <div className="mb-6 grid grid-cols-2 gap-2 rounded-lg bg-muted p-1">
+              <button
+                type="button"
+                onClick={() => setRole('student')}
+                className={cn(
+                  'flex items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition-colors',
+                  role === 'student' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <GraduationCap className="h-4 w-4" />
+                Student
+              </button>
+              <button
+                type="button"
+                onClick={() => setRole('staff')}
+                className={cn(
+                  'flex items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition-colors',
+                  role === 'staff' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <Briefcase className="h-4 w-4" />
+                Staff
+              </button>
+            </div>
+
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
                 <div className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -88,17 +128,22 @@ export default function LoginPage() {
                     Signing in...
                   </>
                 ) : (
-                  'Sign In'
+                  `Sign In as ${role === 'student' ? 'Student' : 'Staff'}`
                 )}
               </Button>
             </form>
           </CardContent>
-          <CardFooter className="justify-center">
+          <CardFooter className="justify-center flex-col gap-2">
             <p className="text-sm text-muted-foreground">
-              Don't have an account?{' '}
-              <Link href="/signup" className="font-semibold text-primary hover:underline">
-                Create one
-              </Link>
+              {role === 'student' ? (
+                <>Don't have an account?{' '}
+                  <Link href="/signup" className="font-semibold text-primary hover:underline">Create one</Link>
+                </>
+              ) : (
+                <>Don't have a staff account?{' '}
+                  <Link href="/staff-signup" className="font-semibold text-primary hover:underline">Register as staff</Link>
+                </>
+              )}
             </p>
           </CardFooter>
         </Card>
