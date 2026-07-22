@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
 import { Session, User } from '@supabase/supabase-js';
 import { supabase, Profile, StaffProfile } from './supabase/client';
 
-type AuthContextType = {
+export type AuthContextType = {
   user: User | null;
   session: Session | null;
   profile: Profile | null;
@@ -62,6 +62,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    // Clear ephemeral sessions on page unload (when "Remember me" was unchecked)
+    const handleBeforeUnload = () => {
+      if (sessionStorage.getItem('unireg_ephemeral_session') === '1') {
+        supabase.auth.signOut().catch(() => {});
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       (async () => {
         setSession(session);
@@ -76,10 +84,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })();
     });
 
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      listener.subscription.unsubscribe();
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
   }, []);
 
   const signOut = async () => {
+    sessionStorage.removeItem('unireg_ephemeral_session');
     await supabase.auth.signOut();
     setSession(null);
     setUser(null);
